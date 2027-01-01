@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>RailSnap 3D — 26407 Vande Bharat Express</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0c131d; color: #f8fafc; font-family: system-ui, -apple-system, sans-serif; }
+    #hud { position: fixed; top: 8px; left: 8px; right: 8px; z-index: 15; display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; pointer-events: none; }
+    .box { pointer-events: auto; background: rgba(12, 18, 28, 0.84); border: 1px solid rgba(255,255,255,0.16); border-radius: 8px; padding: 6px 10px; font-size: 11px; }
+    .box b { color: #ff8c3b; }
+    .row { display: flex; gap: 5px; flex-wrap: wrap; pointer-events: auto; }
+    button, label.btn { cursor: pointer; background: rgba(24, 34, 50, 0.92); color: #fff; border: 1px solid rgba(255,255,255,0.22); border-radius: 7px; padding: 6px 9px; font-size: 11px; font-weight: 600; }
+    button.on { background: #e86214; border-color: #ffa566; }
+    #alert { display: none; position: fixed; top: 58px; left: 50%; transform: translateX(-50%); z-index: 20; background: #e86214; color: #fff; padding: 5px 14px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    #ctrl { position: fixed; left: 8px; right: 8px; bottom: 10px; z-index: 15; display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; pointer-events: none; }
+    .sliders { pointer-events: auto; display: flex; gap: 10px; background: rgba(12,18,28,0.84); border: 1px solid rgba(255,255,255,0.14); padding: 8px; border-radius: 8px; font-size: 10px; }
+    .sliders label { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    input[type="range"].v { writing-mode: vertical-lr; direction: rtl; -webkit-appearance: slider-vertical; width: 26px; height: 96px; accent-color: #ff8c3b; }
+    #overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(9,13,20,0.88); padding: 16px; }
+    .card { width: min(92vw, 410px); background: #111927; border: 1px solid #ff8c3b; border-radius: 12px; padding: 22px; text-align: center; }
+    .card h1 { color: #ff8c3b; font-size: 23px; margin-bottom: 6px; }
+    .card p { color: #cbd5e1; font-size: 12px; line-height: 1.45; margin-bottom: 16px; }
+    #startBtn { width: 100%; padding: 12px; font-size: 15px; background: #e86214; border-color: #ffa566; }
+    #status { position: fixed; bottom: 128px; left: 50%; transform: translateX(-50%); z-index: 20; font-size: 11px; color: #fde68a; background: rgba(0,0,0,0.75); padding: 4px 12px; border-radius: 999px; display: none; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div class="box">SPD <b id="spd">0</b> km/h | KM <b id="km">0.0</b> | STN <b id="stn">SINA</b> | H2O <b id="h2o">100%</b> | <b id="notch">N0</b></div>
+    <div class="row">
+      <button id="cOrb" class="on" type="button">Orbit</button>
+      <button id="cInt" type="button">Interior</button>
+      <button id="cFre" type="button">Free</button>
+      <button id="cFly" type="button">Fly</button>
+      <button id="qBtn" type="button">LOW</button>
+      <label class="btn" for="snd">Sound</label>
+      <input id="snd" type="file" accept="audio/*" hidden />
+    </div>
+  </div>
+
+  <div id="alert"></div>
+  <div id="status"></div>
+
+  <div id="ctrl">
+    <div class="sliders">
+      <label>THR<input id="thr" class="v" type="range" min="0" max="8" value="0" /></label>
+      <label>BRK<input id="brk" class="v" type="range" min="0" max="5" value="0" /></label>
+    </div>
+    <div class="row">
+      <button id="horn" type="button">Horn</button>
+      <button id="door" type="button">Doors</button>
+      <button id="panto" type="button">Panto</button>
+      <button id="water" type="button">Fill H2O</button>
+      <button id="ai" type="button">AI Traffic</button>
+      <button id="hawk" type="button">Hawker</button>
+      <button id="light" class="on" type="button">Lights</button>
+    </div>
+  </div>
+
+  <div id="overlay">
+    <div class="card">
+      <h1>RailSnap 3D</h1>
+      <p>26407 Vande Bharat Express &bull; Srinagar (SINA) &rarr; New Delhi (NDLS) &bull; 848 km<br/>20-coach rake, USBRL tunnels &amp; signboards, stations, plains after Jammu, AI crossing/overtake, water refill &amp; 4 cameras.</p>
+      <button id="startBtn" type="button">START DRIVE</button>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script>
+    (function () {
+      const statusEl = document.getElementById("status");
+      const say = (msg) => {
+        statusEl.style.display = "block";
+        statusEl.textContent = msg;
+        clearTimeout(say._t);
+        say._t = setTimeout(() => { statusEl.style.display = "none"; }, 2600);
+      };
+
+      const STATIONS = [
+        { km: 0, code: "SINA", name: "Srinagar" },
+        { km: 112, code: "BAN", name: "Banihal" },
+        { km: 190, code: "SVDK", name: "SMVD Katra" },
+        { km: 268, code: "JAT", name: "Jammu Tawi" },
+        { km: 356, code: "PTKC", name: "Pathankot Cantt" },
+        { km: 485, code: "LDH", name: "Ludhiana Jn" },
+        { km: 598, code: "UMB", name: "Ambala Cantt" },
+        { km: 848, code: "NDLS", name: "New Delhi" }
+      ];
+      const TUNNELS = [
+        { start: 68, end: 79, label: "T-80 PIR PANJAL (11.2 KM)" },
+        { start: 132, end: 139, label: "T-49 USBRL" },
+        { start: 156, end: 162, label: "T-48 USBRL" },
+        { start: 173, end: 178, label: "T-1 USBRL" }
+      ];
+
+      let started = false, speed = 0, km = 0.2, thr = 0, brk = 0, water = 100;
+      let doorsOpen = true, pantoUp = true, lightsOn = true, highQ = false;
+      let camMode = "orbit", yaw = 0.65, pitch = 0.22, dist = 44, t = 0;
+      let customAudio = null, actx = null, lastClack = 0;
+      const freePos = { x: 18, y: 8, z: 28 };
+      const KM_W = 120;
+
+      function ensureAudio() {
+        try {
+          if (!actx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) actx = new AC();
+          }
+          if (actx && actx.state === "suspended") actx.resume().catch(() => {});
+        } catch (_) {}
+      }
+
+      function hideOverlay() {
+        ensureAudio();
+        started = true;
+        if (thr === 0) { thr = 3; document.getElementById("thr").value = "3"; }
+        document.getElementById("overlay").style.display = "none";
+        say("Departing Srinagar (SINA) — 26407 Vande Bharat");
+      }
+
+      const startBtn = document.getElementById("startBtn");
+      startBtn.addEventListener("click", hideOverlay);
+      startBtn.addEventListener("touchend", (e) => { e.preventDefault(); hideOverlay(); }, { passive: false });
+
+      if (!window.THREE) { say("Three.js CDN load nahi hua — internet check karo"); return; }
+
+      try {
+        const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+        const applyQ = () => {
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, highQ ? 1.25 : 1.0));
+          renderer.setSize(window.innerWidth, window.innerHeight);
+          renderer.shadowMap.enabled = false;
+        };
+        applyQ();
+        document.body.insertBefore(renderer.domElement, document.body.firstChild);
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x7aa4c9);
+        scene.fog = new THREE.FogExp2(0x7aa4c9, 0.00135);
+
+        const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.4, 2100);
+        const hemi = new THREE.HemisphereLight(0xdbeafe, 0x4b5563, 1.0);
+        scene.add(hemi);
+        const dirLight = new THREE.DirectionalLight(0xfff3d6, 1.05);
+        dirLight.position.set(120, 220, 90);
+        scene.add(dirLight);
+
+        const inTunnel = (k) => TUNNELS.some((tn) => k >= tn.start - 1.2 && k <= tn.end + 1.2);
+        const trackXZ = (k) => ({ x: Math.sin(k * 0.028) * 110 + Math.cos(k * 0.01) * 65, z: -k * KM_W });
+        const trackY = (k) => (k < 268 ? (268 - k) * 0.06 + Math.sin(k * 0.12) * 2.5 : 2);
+        const poseAt = (k) => {
+          const a = trackXZ(k), b = trackXZ(k + 0.05);
+          return {
+            pos: new THREE.Vector3(a.x, trackY(k), a.z),
+            yaw: Math.atan2(b.x - a.x, b.z - a.z)
+          };
+        };
+
+        const mats = {
+          groundK: new THREE.MeshLambertMaterial({ color: 0x3b6344 }),
+          groundP: new THREE.MeshLambertMaterial({ color: 0xb89b6a }),
+          ballast: new THREE.MeshLambertMaterial({ color: 0x52575e }),
+          rail: new THREE.MeshLambertMaterial({ color: 0x9aa5b1 }),
+          rock: new THREE.MeshLambertMaterial({ color: 0x5c646d }),
+          saffron: new THREE.MeshPhongMaterial({ color: 0xf06514, shininess: 60 }),
+          grey: new THREE.MeshPhongMaterial({ color: 0xdbe2ea, shininess: 50 }),
+          win: new THREE.MeshLambertMaterial({ color: 0x162433 }),
+          blue: new THREE.MeshPhongMaterial({ color: 0x1d6fd8, shininess: 55 }),
+          glow: new THREE.MeshBasicMaterial({ color: 0xffe4a3 }),
+          plat: new THREE.MeshLambertMaterial({ color: 0x7c858e }),
+          stallR: new THREE.MeshLambertMaterial({ color: 0xc62828 }),
+          stallY: new THREE.MeshLambertMaterial({ color: 0xf9a825 }),
+          park: new THREE.MeshLambertMaterial({ color: 0x2f353d }),
+          pole: new THREE.MeshLambertMaterial({ color: 0x3f4752 })
+        };
+
+        const ground = new THREE.Mesh(new THREE.PlaneGeometry(3400, 3400), mats.groundK);
+        ground.rotation.x = -Math.PI / 2;
+        scene.add(ground);
+
+        const CHUNK_LEN = 18, CHUNK_N = 34, chunks = [];
+        const bGeo = new THREE.BoxGeometry(6.8, 0.45, CHUNK_LEN);
+        const slGeo = new THREE.BoxGeometry(2.6, 0.22, 0.35);
+        const rGeo = new THREE.BoxGeometry(0.12, 0.18, CHUNK_LEN);
+        const poleGeo = new THREE.BoxGeometry(0.16, 6.2, 0.16);
+
+        for (let i = 0; i < CHUNK_N; i++) {
+          const g = new THREE.Group();
+          const b = new THREE.Mesh(bGeo, mats.ballast); b.position.y = -0.35; g.add(b);
+          for (let s = -2; s <= 2; s++) {
+            const sl = new THREE.Mesh(slGeo, mats.rock); sl.position.set(0, -0.08, s * 3.2); g.add(sl);
+          }
+          const rL = new THREE.Mesh(rGeo, mats.rail); rL.position.set(-0.84, 0.08, 0);
+          const rR = new THREE.Mesh(rGeo, mats.rail); rR.position.set(0.84, 0.08, 0);
+          g.add(rL, rR);
+          if (i % 2 === 0) {
+            const p = new THREE.Mesh(poleGeo, mats.pole); p.position.set(-3.4, 3.1, 0); g.add(p);
+          }
+          scene.add(g); chunks.push(g);
+        }
+
+        function signTex(txt) {
+          const c = document.createElement("canvas"); c.width = 512; c.height = 96;
+          const ctx = c.getContext("2d");
+          ctx.fillStyle = "#0f172a"; ctx.fillRect(0, 0, 512, 96);
+          ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 6; ctx.strokeRect(4, 4, 504, 88);
+          ctx.fillStyle = "#fbbf24"; ctx.font = "bold 28px sans-serif";
+          ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText(txt, 256, 48);
+          return new THREE.CanvasTexture(c);
+        }
+        TUNNELS.forEach((tn) => {
+          [tn.start, tn.end].forEach((k) => {
+            const p = poseAt(k), g = new THREE.Group();
+            g.position.copy(p.pos); g.rotation.y = p.yaw;
+            const portal = new THREE.Mesh(new THREE.BoxGeometry(11.5, 8.8, 4.2), mats.rock);
+            portal.position.y = 4.4; g.add(portal);
+            const peak = new THREE.Mesh(new THREE.ConeGeometry(44, 66, 6), mats.rock);
+            peak.position.y = 33; g.add(peak);
+            for (let l = -1; l <= 1; l++) {
+              const strip = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.25, 3.8), mats.glow);
+              strip.position.set(l * 2.4, 7.4, 0); g.add(strip);
+            }
+            const sign = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.8), new THREE.MeshBasicMaterial({ map: signTex(tn.label) }));
+            sign.position.set(0, 9.4, 2.3); g.add(sign);
+            scene.add(g);
+          });
+        });
+
+        STATIONS.forEach((st) => {
+          const p = poseAt(st.km), g = new THREE.Group();
+          g.position.copy(p.pos); g.rotation.y = p.yaw;
+          const plat = new THREE.Mesh(new THREE.BoxGeometry(8.5, 1.1, 130), mats.plat);
+          plat.position.set(6.8, 0.55, 0); g.add(plat);
+          const bldg = new THREE.Mesh(new THREE.BoxGeometry(14, 7.5, 28), mats.grey);
+          bldg.position.set(16.5, 3.75, -10); g.add(bldg);
+          for (let i = -1; i <= 1; i++) {
+            const stall = new THREE.Mesh(new THREE.BoxGeometry(4.2, 3.2, 7), i === 0 ? mats.stallY : mats.stallR);
+            stall.position.set(9.2, 2.6, i * 18); g.add(stall);
+          }
+          const park = new THREE.Mesh(new THREE.BoxGeometry(22, 0.2, 34), mats.park);
+          park.position.set(29, 0.1, 8); g.add(park);
+          scene.add(g);
+        });
+
+        const COACH_N = 20, COACH_L = 12.6, coaches = [], doors = [];
+        const cGeo = new THREE.BoxGeometry(3.15, 3.3, COACH_L);
+        const sGeo = new THREE.BoxGeometry(3.22, 0.72, COACH_L * 0.96);
+        const wGeo = new THREE.BoxGeometry(3.21, 0.85, COACH_L * 0.82);
+        const dGeo = new THREE.BoxGeometry(0.18, 2.0, 1.1);
+        const spKm = (COACH_L + 1.1) / KM_W;
+
+        for (let i = 0; i < COACH_N; i++) {
+          const g = new THREE.Group();
+          const body = new THREE.Mesh(cGeo, mats.grey); body.position.y = 2.2; g.add(body);
+          const stripe = new THREE.Mesh(sGeo, mats.saffron); stripe.position.y = 1.45; g.add(stripe);
+          const win = new THREE.Mesh(wGeo, mats.win); win.position.y = 2.65; g.add(win);
+          const d = new THREE.Mesh(dGeo, mats.saffron); d.position.set(-1.62, 1.95, 0); g.add(d);
+          doors.push(d);
+          if (i === 0 || i === COACH_N - 1) {
+            const nose = new THREE.Mesh(new THREE.ConeGeometry(1.72, 3.3, 8), mats.saffron);
+            nose.rotation.x = i === 0 ? -Math.PI / 2 : Math.PI / 2;
+            nose.position.set(0, 2.0, i === 0 ? -COACH_L * 0.65 : COACH_L * 0.65);
+            g.add(nose);
+          }
+          scene.add(g); coaches.push(g);
+        }
+        const panto = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.5, 0.28), mats.rail);
+        panto.position.y = 4.2; coaches[2].add(panto);
+
+        const aiList = [];
+        const aiGeo = new THREE.BoxGeometry(3.1, 3.2, 12);
+        function addAi(offKm, latX, dirSign, mat, tag) {
+          const grp = new THREE.Group(), parts = [];
+          for (let c = 0; c < 8; c++) {
+            const m = new THREE.Mesh(aiGeo, mat); grp.add(m); parts.push(m);
+          }
+          scene.add(grp);
+          aiList.push({ grp, parts, km: km + offKm, latX, dirSign, spd: dirSign > 0 ? 135 : 110, tag });
+        }
+        addAi(1.2, -5.2, -1, mats.blue, "CROSSING 22439 VB");
+        addAi(-0.9, 5.2, 1, mats.saffron, "OVERTAKE 12426 RAJDHANI");
+
+        const setCam = (m) => {
+          camMode = m;
+          ["cOrb", "cInt", "cFre", "cFly"].forEach((id) => document.getElementById(id).classList.remove("on"));
+          document.getElementById(m === "orbit" ? "cOrb" : m === "interior" ? "cInt" : m === "free" ? "cFre" : "cFly").classList.add("on");
+        };
+        document.getElementById("cOrb").onclick = () => setCam("orbit");
+        document.getElementById("cInt").onclick = () => setCam("interior");
+        document.getElementById("cFre").onclick = () => setCam("free");
+        document.getElementById("cFly").onclick = () => setCam("fly");
+        document.getElementById("qBtn").onclick = (e) => {
+          highQ = !highQ; applyQ(); e.target.textContent = highQ ? "MED" : "LOW";
+        };
+        document.getElementById("thr").oninput = (e) => { thr = +e.target.value; };
+        document.getElementById("brk").oninput = (e) => { brk = +e.target.value; };
+        document.getElementById("door").onclick = () => { doorsOpen = !doorsOpen; say(doorsOpen ? "Doors Open" : "Doors Closed"); };
+        document.getElementById("panto").onclick = () => { pantoUp = !pantoUp; panto.visible = pantoUp; say(pantoUp ? "Pantograph UP" : "Pantograph DOWN"); };
+        document.getElementById("light").onclick = (e) => { lightsOn = !lightsOn; e.target.classList.toggle("on", lightsOn); };
+        document.getElementById("water").onclick = () => {
+          if (speed < 2) { water = 100; say("Water Tank Full (100%)"); }
+          else say("Stop train to refill water");
+        };
+        document.getElementById("ai").onclick = () => {
+          addAi(1.8, -5.2, -1, mats.blue, "CROSSING 22439 VB");
+          addAi(-1.2, 5.2, 1, mats.saffron, "OVERTAKE 12426 RAJDHANI");
+          say("AI Traffic Spawned");
+        };
+        document.getElementById("snd").onchange = (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (f) { customAudio = new Audio(URL.createObjectURL(f)); say("Custom sound loaded"); }
+        };
+        document.getElementById("horn").onclick = () => {
+          ensureAudio();
+          if (customAudio) { customAudio.currentTime = 0; customAudio.play().catch(() => {}); return; }
+          if (!actx) return;
+          try {
+            [370, 466].forEach((f) => {
+              const o = actx.createOscillator(), g = actx.createGain();
+              o.type = "sawtooth"; o.frequency.value = f;
+              g.gain.setValueAtTime(0.08, actx.currentTime);
+              g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + 0.72);
+              o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.75);
+            });
+          } catch (_) {}
+        };
+        document.getElementById("hawk").onclick = () => {
+          try {
+            if (!("speechSynthesis" in window)) return;
+            const lines = ["Garama garam chai! Chai le lo!", "IRCTC samosa, cutlets, cold drinks!", "Pani ki botal, mineral water!"];
+            const u = new SpeechSynthesisUtterance(lines[Math.floor(Math.random() * lines.length)]);
+            u.lang = "hi-IN"; speechSynthesis.cancel(); speechSynthesis.speak(u);
+          } catch (_) {}
+        };
+
+        let drag = false, lx = 0, ly = 0;
+        renderer.domElement.addEventListener("pointerdown", (e) => { drag = true; lx = e.clientX; ly = e.clientY; });
+        window.addEventListener("pointerup", () => { drag = false; });
+        window.addEventListener("pointermove", (e) => {
+          if (!drag) return;
+          yaw -= (e.clientX - lx) * 0.006;
+          pitch = Math.max(0.05, Math.min(1.15, pitch + (e.clientY - ly) * 0.006));
+          lx = e.clientX; ly = e.clientY;
+        });
+        window.addEventListener("resize", () => {
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          applyQ();
+        });
+
+        let last = performance.now(), hudT = 0;
+        function loop(now) {
+          requestAnimationFrame(loop);
+          const dt = Math.min((now - last) / 1000, 0.05); last = now; t += dt;
+
+          if (started) {
+            speed = Math.max(0, Math.min(160, speed + (thr * 3.8 - brk * 8.5 - (speed > 0 ? 0.35 : 0)) * dt));
+            km = Math.min(848, km + ((speed / 3600) * 3.6) * dt);
+            water = Math.max(0, water - speed * 0.0004 * dt);
+          }
+
+          const isPlains = km >= 268;
+          const tun = inTunnel(km);
+          ground.material = isPlains ? mats.groundP : mats.groundK;
+          const base = poseAt(km);
+          ground.position.set(base.pos.x, 0, base.pos.z);
+
+          const sky = tun ? 0x1a1c22 : (isPlains ? 0xcab999 : 0x7aa4c9);
+          scene.background.setHex(sky); scene.fog.color.setHex(sky);
+          hemi.intensity = tun ? 0.45 : (lightsOn ? 1.0 : 0.72);
+
+          const cIdx = Math.floor((km * KM_W) / CHUNK_LEN);
+          for (let i = 0; i < CHUNK_N; i++) {
+            const p = poseAt(((cIdx - 17 + i) * CHUNK_LEN) / KM_W);
+            chunks[i].position.copy(p.pos); chunks[i].rotation.y = p.yaw;
+          }
+
+          for (let i = 0; i < COACH_N; i++) {
+            const p = poseAt(km + i * spKm);
+            coaches[i].position.copy(p.pos); coaches[i].rotation.y = p.yaw;
+            doors[i].position.z = doorsOpen ? 0.45 : 0;
+          }
+
+          const alertEl = document.getElementById("alert");
+          let tag = "";
+          aiList.forEach((ai) => {
+            ai.km += (ai.spd / 3600) * 3.6 * ai.dirSign * dt;
+            const p = poseAt(ai.km);
+            ai.grp.position.set(p.pos.x + Math.cos(p.yaw) * ai.latX, p.pos.y + 2.1, p.pos.z - Math.sin(p.yaw) * ai.latX);
+            ai.grp.rotation.y = p.yaw;
+            ai.parts.forEach((m, idx) => { m.position.z = (idx - 3.5) * 13.2; });
+            if (Math.abs(ai.km - km) < 0.85) tag = ai.tag;
+          });
+          alertEl.style.display = tag ? "block" : "none";
+          if (tag) alertEl.textContent = tag;
+
+          if (actx && speed > 6 && now - lastClack > Math.max(120, 620 - speed * 3)) {
+            lastClack = now;
+            try {
+              const o = actx.createOscillator(), g = actx.createGain();
+              o.type = "triangle"; o.frequency.value = 115 + Math.random() * 25;
+              g.gain.setValueAtTime(0.04, actx.currentTime);
+              g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + 0.05);
+              o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.06);
+            } catch (_) {}
+          }
+
+          const sh = tun ? 0.08 : (speed / 160) * 0.03;
+          const jx = (Math.random() - 0.5) * sh, jy = (Math.random() - 0.5) * sh;
+
+          if (camMode === "orbit") {
+            camera.position.set(
+              base.pos.x + Math.sin(yaw) * Math.cos(pitch) * dist + jx,
+              base.pos.y + Math.sin(pitch) * dist + 3 + jy,
+              base.pos.z + Math.cos(yaw) * Math.cos(pitch) * dist
+            );
+            camera.lookAt(base.pos.x, base.pos.y + 2.2, base.pos.z);
+          } else if (camMode === "interior") {
+            const p = poseAt(km + spKm * 4), lk = poseAt(km + spKm * 4 + 0.25);
+            camera.position.set(p.pos.x + jx, p.pos.y + 2.6 + jy, p.pos.z);
+            camera.lookAt(lk.pos.x, lk.pos.y + 2.4, lk.pos.z);
+          } else if (camMode === "fly") {
+            camera.position.set(base.pos.x + Math.cos(t * 0.35) * 48, base.pos.y + 24, base.pos.z + Math.sin(t * 0.35) * 48);
+            camera.lookAt(base.pos.x, base.pos.y + 2, base.pos.z);
+          } else {
+            camera.position.set(base.pos.x + freePos.x, base.pos.y + freePos.y, base.pos.z + freePos.z);
+            camera.lookAt(base.pos.x, base.pos.y + 2.2, base.pos.z);
+          }
+
+          if (now - hudT > 150) {
+            hudT = now;
+            document.getElementById("spd").textContent = Math.round(speed);
+            document.getElementById("km").textContent = km.toFixed(1);
+            document.getElementById("h2o").textContent = Math.round(water) + "%";
+            document.getElementById("notch").textContent = brk > 0 ? "B" + brk : "N" + thr;
+            let near = STATIONS[0];
+            for (const st of STATIONS) if (Math.abs(st.km - km) < Math.abs(near.km - km)) near = st;
+            document.getElementById("stn").textContent = near.code;
+          }
+          renderer.render(scene, camera);
+        }
+        requestAnimationFrame(loop);
+      } catch (err) {
+        say("Init error: " + (err && err.message ? err.message : err));
+      }
+    })();
+  </script>
+</body>
+</html>
